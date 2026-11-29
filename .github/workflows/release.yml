@@ -1,0 +1,56 @@
+name: Build Windows release
+
+on:
+  push:
+    tags:
+      - 'v*'
+    branches:
+      - 'release/v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-2022
+    steps:
+      - name: Select release tag
+        id: release
+        shell: pwsh
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          $tag = $env:REF_NAME -replace '^release/', ''
+          if ($tag -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$') {
+            throw "Invalid release tag: $tag"
+          }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ steps.release.outputs.tag }}
+          persist-credentials: false
+
+      - uses: microsoft/setup-msbuild@v2
+
+      - name: Build and package
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          $packages = Join-Path $env:RUNNER_TEMP 'framework-reference-assemblies'
+          nuget install Microsoft.NETFramework.ReferenceAssemblies.net45 -Version 1.0.3 -OutputDirectory $packages -Source https://api.nuget.org/v3/index.json -NonInteractive
+
+          $frameworkRoot = Join-Path $packages 'Microsoft.NETFramework.ReferenceAssemblies.net45.1.0.3/build'
+          msbuild BingWallpaper.sln /t:Rebuild /p:Configuration=Release "/p:TargetFrameworkRootPath=$frameworkRoot" /verbosity:minimal
+
+          $output = 'BingWallpaper/bin/Release'
+          Compress-Archive -LiteralPath "$output/BingWallpaper.exe", "$output/BingWallpaper.exe.config" -DestinationPath "BingWallpaper-$env:RELEASE_TAG-win.zip"
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          gh release create $env:RELEASE_TAG "BingWallpaper-$env:RELEASE_TAG-win.zip" --verify-tag --title "BingWallpaper $env:RELEASE_TAG" --generate-notes
