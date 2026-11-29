@@ -6,7 +6,14 @@ namespace Kfstorm.BingWallpaper
 {
     internal class WebAccessor : IWebAccessor
     {
-        private readonly WebClient _client = new WebClient {Encoding = Encoding.UTF8};
+        private readonly WebClient _client;
+
+        public WebAccessor()
+        {
+            // .NET Framework 4.5 can default to TLS 1.0.
+            ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+            _client = new WebClient {Encoding = Encoding.UTF8};
+        }
 
         public Task DownloadFileAsync(string url, string fileName)
         {
