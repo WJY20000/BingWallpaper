@@ -81,4 +81,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
         run: |
-          gh release create $env:RELEASE_TAG "BingWallpaper-$env:RELEASE_TAG-win.zip" --verify-tag --title "BingWallpaper $env:RELEASE_TAG" --generate-notes
+          $asset = "BingWallpaper-$env:RELEASE_TAG-win.zip"
+          gh release view $env:RELEASE_TAG --json tagName 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:RELEASE_TAG $asset --clobber
+          } else {
+            gh release create $env:RELEASE_TAG $asset --verify-tag --title "BingWallpaper $env:RELEASE_TAG" --generate-notes
+          }
