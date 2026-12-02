@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing release tag, for example v1.0.6
+        description: Existing release tag, for example v1.0.5.12
         required: true
         type: string
 
@@ -27,7 +27,7 @@ jobs:
           REF_NAME: ${{ inputs.tag || github.ref_name }}
         run: |
           $tag = $env:REF_NAME -replace '^release/', ''
-          if ($tag -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$') {
+          if ($tag -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?(-[0-9A-Za-z.-]+)?$') {
             throw "Invalid release tag: $tag"
           }
           "tag=$tag" >> $env:GITHUB_OUTPUT
@@ -45,6 +45,23 @@ jobs:
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
+          $version = $env:RELEASE_TAG.Substring(1)
+          $fileVersion = [version]($version.Split('-')[0])
+          if ($fileVersion.Revision -eq -1) {
+            $fileVersion = [version]::new($fileVersion.Major, $fileVersion.Minor, $fileVersion.Build, 0)
+          }
+
+          $assemblyInfo = 'BingWallpaper/Properties/AssemblyInfo.cs'
+          $metadata = Get-Content -LiteralPath $assemblyInfo | Where-Object {
+            $_ -cnotmatch '^\[assembly: Assembly(Version|FileVersion|InformationalVersion)\('
+          }
+          $metadata += @(
+            "[assembly: AssemblyVersion(`"$fileVersion`")]"
+            "[assembly: AssemblyFileVersion(`"$fileVersion`")]"
+            "[assembly: AssemblyInformationalVersion(`"$version`")]"
+          )
+          Set-Content -LiteralPath $assemblyInfo -Value $metadata -Encoding utf8BOM
+
           $packages = Join-Path $env:RUNNER_TEMP 'framework-reference-assemblies'
           nuget install Microsoft.NETFramework.ReferenceAssemblies.net45 -Version 1.0.3 -OutputDirectory $packages -Source https://api.nuget.org/v3/index.json -NonInteractive
 
@@ -52,6 +69,10 @@ jobs:
           msbuild BingWallpaper.sln /t:Rebuild /p:Configuration=Release "/p:TargetFrameworkRootPath=$frameworkRoot" /verbosity:minimal
 
           $output = 'BingWallpaper/bin/Release'
+          $builtVersion = (Get-Item -LiteralPath "$output/BingWallpaper.exe").VersionInfo
+          if ($builtVersion.ProductVersion -cne $version -or $builtVersion.FileVersion -cne $fileVersion.ToString()) {
+            throw "Expected product version $version and file version $fileVersion, found $($builtVersion.ProductVersion) and $($builtVersion.FileVersion)."
+          }
           Compress-Archive -LiteralPath "$output/BingWallpaper.exe", "$output/BingWallpaper.exe.config" -DestinationPath "BingWallpaper-$env:RELEASE_TAG-win.zip"
 
       - name: Publish GitHub Release
